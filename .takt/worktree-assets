@@ -1,0 +1,3 @@
+# takt の作業ツリーへ配る gitignore 資産（1 行 1 相対パス。配備元は project-context の「- local checkout:」）。
+# xcodebuild の設定に要る
+NewsListenApp/Secrets.xcconfig

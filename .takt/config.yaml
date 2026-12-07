@@ -1,0 +1,8 @@
+language: ja
+
+# provider / model は user-wide の ~/.takt/runtime.yaml に従う（ここに legacy な provider / model を書くと mixed-config エラーになる）。
+
+# usage limit 到達時のフォールバックチェーン（親リポ news-listen の .takt/config.yaml と同じ）
+rate_limit_fallback:
+  switch_chain:
+    - provider: codex
