@@ -32,7 +32,7 @@ final class PlaybackSharedInvariantOracleTests: XCTestCase {
     }
 
     // verifies: ios-contract-12・shared-session-04（全公開操作の後。分母は値で持つ 22 と公開操作の台帳）
-    // kills: 操作の検査漏れ／台帳に増えた操作の見落とし／idle のままの空振り／stop が session を止めない
+    // kills: 操作の検査漏れ／台帳に増えた操作の見落とし／idle のままの空振り／stop・stopForLogout が session を止めない
     func testSharedInvariantIsComparedAfterEveryLedgerOperationOfTheCoordinator() async throws {
         var inspected: Set<String> = []
         var compared: Set<String> = []
@@ -97,8 +97,14 @@ final class PlaybackSharedInvariantOracleTests: XCTestCase {
         XCTAssertNotNil(resumeCoordinator.resumeChoice, "確認を保留する経路を通る")
         await observe("resolveResume(_:)", on: resumeCoordinator) { resumeCoordinator.resolveResume(.otherDevice) }
 
+        // 止める操作は再生中から呼ぶ。idle から呼ぶと、止めなくなっても結果が変わらない。
+        XCTAssertNotEqual(resumeCoordinator.session, .idle, "stopForLogout() の前")
+        await observe("stopForLogout()", on: resumeCoordinator) { resumeCoordinator.stopForLogout() }
+        XCTAssertEqual(resumeCoordinator.session, .idle, "stopForLogout() の後")
+
+        XCTAssertNotEqual(c.session, .idle, "stop() の前")
         await observe("stop()", on: c) { c.stop() }
-        await observe("stopForLogout()", on: c) { c.stopForLogout() }
+        XCTAssertEqual(c.session, .idle, "stop() の後")
 
         // 再生 Spec の公開操作の列挙。単体の CI は docs を読めないので値で持つ。
         let specOperations: Set<String> = [
