@@ -222,6 +222,36 @@ final class PlaybackContractOracle3Tests: XCTestCase {
         }
     }
 
+    // verifies: sync-074 C2・C4（shared-sync-07）。CI-25
+    func testSharedSync07_startEpisodeByIdAbsorbsTheFetchedResponseForASavedEpisode() async throws {
+        let rig = PlaybackEntryRig()
+        try rig.cached("e")
+        rig.records.record(episodeId: "e", seconds: 100, at: t2)
+        rig.serve(EntryFixture.playable("e", serverPosition: 30, serverRecordedAt: t3))
+        XCTAssertTrue(rig.library.has("e"), "前提: 保存済み")
+        XCTAssertEqual(rig.storedRecord("e"), record("e", 100, at: t2, isSent: false), "前提: 端末の記録")
+
+        try await rig.coordinator.startEpisode(id: "e")
+
+        XCTAssertEqual(rig.storedRecord("e"), record("e", 30, at: t3, isSent: true))
+        XCTAssertEqual(rig.records.otherDevicePosition(for: "e"), 30)
+        XCTAssertEqual(rig.gateway.fetches, ["e"])
+        await rig.settle()
+        XCTAssertEqual(rig.engine.loadedURL, rig.library.url("e"), "保存した音声から始まる")
+
+        for serverTime in [t2, t1, nil] {
+            let kept = PlaybackEntryRig()
+            try kept.cached("e")
+            kept.records.record(episodeId: "e", seconds: 100, at: t2)
+            kept.serve(EntryFixture.playable("e", serverPosition: 30, serverRecordedAt: serverTime))
+            try await kept.coordinator.startEpisode(id: "e")
+            let label = "対照: 新しくない値 \(String(describing: serverTime))"
+            XCTAssertEqual(kept.storedRecord("e"), record("e", 100, at: t2, isSent: false), label)
+            XCTAssertNil(kept.records.otherDevicePosition(for: "e"), label)
+            XCTAssertEqual(kept.coordinator.session.loadingResumePosition, 100, label)
+        }
+    }
+
     // MARK: - 完聴と再送
 
     // verifies: sync-075 C6（shared-sync-08）。CI-12
