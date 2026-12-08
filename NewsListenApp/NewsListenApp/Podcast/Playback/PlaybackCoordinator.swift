@@ -99,6 +99,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
             throw error
         }
         pendingUserStarts -= 1
+        positionRecords.absorb([resolved])
         guard startedGeneration == generation else { return }
         await startManually(resolved, expandsPlayer: true, resolved: resolved, enqueues: true, resumeOverride: nil)
     }
