@@ -496,7 +496,7 @@ extension PlaybackEntryRig {
     /// 別の端末が、この端末の記録より新しい時刻で書いた値を、一覧の取得として取り込む。
     /// 時刻は rig の時計より後なので、この端末の最後の記録より厳密に新しい。
     func absorbOtherDevice(_ id: String, seconds: Double, duration: Int = 300, after offset: TimeInterval = 60) {
-        records.absorb([EntryFixture.playable(
+        _ = records.absorb([EntryFixture.playable(
             id, serverPosition: seconds, duration: duration, serverRecordedAt: clock.now.addingTimeInterval(offset))])
     }
 

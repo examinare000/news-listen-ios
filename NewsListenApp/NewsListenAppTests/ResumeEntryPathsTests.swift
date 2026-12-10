@@ -119,7 +119,7 @@ final class ResumeEntryPathsTests: XCTestCase {
         // 一時停止中のセッションが無ければ、条件（別の端末の印・差）が揃っていても、画面のボタンは何もしない。
         let idle = PlaybackEntryRig()
         idle.records.record(episodeId: "e", seconds: 100, at: t2)
-        idle.records.absorb([EntryFixture.playable("e", serverPosition: 300, serverRecordedAt: t2.addingTimeInterval(1))])
+        _ = idle.records.absorb([EntryFixture.playable("e", serverPosition: 300, serverRecordedAt: t2.addingTimeInterval(1))])
         XCTAssertEqual(idle.records.otherDevicePosition(for: "e"), 300, "Given: 印も差もある")
         idle.coordinator.toggleFromScreen()
         XCTAssertEqual(idle.coordinator.session, .idle, "セッションが無ければ何も起きない")
