@@ -359,7 +359,7 @@ final class PlaybackContractOracle3Tests: XCTestCase {
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
         defer { NSTimeZone.default = original }
         let base = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-16T10:00:00Z"))
-        XCTAssertEqual(TimeZone.current.secondsFromGMT(for: base), 32400, "前提: 既定のタイムゾーンが UTC でない")
+        XCTAssertEqual(Calendar.current.timeZone.secondsFromGMT(for: base), 32400, "前提: 現在のカレンダーは東京の時差を使う")
 
         XCTAssertEqual(PositionSyncRules.format(base), "2026-11-16T10:00:00.000Z")
 
