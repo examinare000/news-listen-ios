@@ -358,7 +358,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
             do {
                 let fetched = try await fetchEpisode(held.content.id)
                 if case .playable(let playable) = fetched, let url = URL(string: playable.audioUrl) {
-                    positionRecords.absorb([fetched])
+                    _ = positionRecords.absorb([fetched])
                     return (playable, url, positionRecords.candidate(for: playable))
                 }
             } catch {
