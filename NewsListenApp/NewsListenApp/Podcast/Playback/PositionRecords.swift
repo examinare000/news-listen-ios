@@ -44,10 +44,18 @@ final class PositionRecords {
         return record
     }
 
-    /// 一覧・詳細で取得した値を取り込む。記録があり、取得した値が厳密に新しいときだけ置き換える（記録は作らない）。
-    /// 再生中のセッションには触れない。
-    func absorb(_ episodes: [Episode]) {
-        guard let boundSubject else { return }
+    /// 取得済みの値は直ちに取り込む。詳細取得を待つ場合は、返した取り込み先を保持して同じ主体にだけ適用する。
+    @discardableResult
+    func absorb(_ episodes: [Episode] = []) -> @MainActor ([Episode]) -> Void {
+        let receive: @MainActor ([Episode]) -> Void = { [boundSubject] batch in
+            self.absorb(batch, started: boundSubject)
+        }
+        receive(episodes)
+        return receive
+    }
+
+    private func absorb(_ episodes: [Episode], started: SubjectKey?) {
+        guard let boundSubject, PositionSyncRules.acceptsFetchedPosition(started: started, current: boundSubject) else { return }
         var changed = false
         for case .playable(let playable) in episodes {
             if replaceIfNewer(by: playable, subject: boundSubject) { changed = true }

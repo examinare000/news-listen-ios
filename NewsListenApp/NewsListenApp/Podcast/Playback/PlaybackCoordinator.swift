@@ -30,6 +30,8 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
 
     private typealias Prepared = (playable: PlayableEpisode, url: URL, resumeSeconds: Double)
 
+    private typealias AbsorbResolved = @MainActor ([Episode]) -> Void
+
     private enum StartCheck {
         case rejected(PlaybackErrorReason)
         case ready(playable: PlayableEpisode, url: URL, source: PlaybackSource)
@@ -84,13 +86,14 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
     // MARK: - 手動の開始
 
     func startEpisode(_ episode: Episode, expandsPlayer: Bool = true) async {
-        await startManually(episode, expandsPlayer: expandsPlayer, resolved: nil, enqueues: true, resumeOverride: nil)
+        await startManually(episode, expandsPlayer: expandsPlayer, absorbResolved: nil, enqueues: true, resumeOverride: nil)
     }
 
     func startEpisode(id: String) async throws {
         generation += 1
         let startedGeneration = generation
         pendingUserStarts += 1
+        let absorbFetched = positionRecords.absorb()
         let resolved: Episode
         do {
             resolved = try await fetchEpisode(id)
@@ -99,14 +102,14 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
             throw error
         }
         pendingUserStarts -= 1
-        positionRecords.absorb([resolved])
+        absorbFetched([resolved])
         guard startedGeneration == generation else { return }
-        await startManually(resolved, expandsPlayer: true, resolved: resolved, enqueues: true, resumeOverride: nil)
+        await startManually(resolved, expandsPlayer: true, absorbResolved: absorbFetched, enqueues: true, resumeOverride: nil)
     }
 
     func replayCurrent() async {
         guard nowPlaying() != nil, let current = queue.current else { return }
-        await startManually(current, expandsPlayer: false, resolved: nil, enqueues: false, resumeOverride: 0)
+        await startManually(current, expandsPlayer: false, absorbResolved: nil, enqueues: false, resumeOverride: 0)
     }
 
     func retry() async {
@@ -116,7 +119,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
             notice = .failure(reason)
             return
         }
-        await startManually(current, expandsPlayer: false, resolved: nil, enqueues: false, resumeOverride: nil)
+        await startManually(current, expandsPlayer: false, absorbResolved: nil, enqueues: false, resumeOverride: nil)
     }
 
     func togglePlayPause() {
@@ -185,7 +188,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
         let startedGeneration = generation
         pendingUserStarts += 1
         defer { pendingUserStarts -= 1 }
-        guard let prepared = await prepare(playable, url, source, resolved: nil),
+        guard let prepared = await prepare(playable, url, source, absorbResolved: nil),
               startedGeneration == generation,
               queue.upNext.first?.id == next.id else { return }
         _ = queue.advance()
@@ -306,7 +309,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
             let startedGeneration = generation
             isAdvancing = true
             let endBackgroundTask = beginBackgroundTask()
-            let prepared = await prepare(playable, url, source, resolved: nil)
+            let prepared = await prepare(playable, url, source, absorbResolved: nil)
             endBackgroundTask()
             isAdvancing = false
             guard startedGeneration == generation, let prepared else { return }
@@ -342,18 +345,18 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
     }
 
     /// 再生元の用意。`nil` は cancel による error（開始を捨てる）。
-    private func prepare(_ held: PlayableEpisode, _ heldURL: URL, _ source: PlaybackSource, resolved: Episode?) async -> Prepared? {
+    private func prepare(_ held: PlayableEpisode, _ heldURL: URL, _ source: PlaybackSource, absorbResolved: AbsorbResolved?) async -> Prepared? {
         switch source {
         case .cached:
             return (held, library.url(held.content.id) ?? heldURL, positionRecords.candidate(for: held))
         case .network:
+            if let absorbResolved {
+                // 解決済みの値は取得時の主体で再評価する。後から束縛された主体へは渡さない。
+                absorbResolved([.playable(held)])
+                return (held, heldURL, positionRecords.candidate(for: held))
+            }
             do {
-                let fetched: Episode
-                if let resolved {
-                    fetched = resolved
-                } else {
-                    fetched = try await fetchEpisode(held.content.id)
-                }
+                let fetched = try await fetchEpisode(held.content.id)
                 if case .playable(let playable) = fetched, let url = URL(string: playable.audioUrl) {
                     positionRecords.absorb([fetched])
                     return (playable, url, positionRecords.candidate(for: playable))
@@ -369,7 +372,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
 
     private func startManually(_ episode: Episode,
                                expandsPlayer: Bool,
-                               resolved: Episode?,
+                               absorbResolved: AbsorbResolved?,
                                enqueues: Bool,
                                resumeOverride: Double?) async {
         let playable: PlayableEpisode
@@ -386,7 +389,7 @@ final class PlaybackCoordinator: ObservableObject, PlaybackLifecycle {
         let startedGeneration = generation
         pendingUserStarts += 1
         defer { pendingUserStarts -= 1 }
-        guard let prepared = await prepare(playable, url, source, resolved: resolved),
+        guard let prepared = await prepare(playable, url, source, absorbResolved: absorbResolved),
               startedGeneration == generation else { return }
         if enqueues, !queue.jump(to: playable.content.id) {
             queue.playNext(episode)

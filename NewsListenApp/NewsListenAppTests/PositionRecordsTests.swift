@@ -282,6 +282,31 @@ final class PositionRecordsTests: XCTestCase {
         XCTAssertEqual(store.stored(for: subjectA).first?.seconds, 230, "keeping の記録は残っている")
     }
 
+    // verifies: ios-cmd-playback-26, ios-query-playback-08, shared-sync-06
+    // kills: 取り込みを無効化する／同じ応答の再評価で保存する／送信済みの記録や印を失う
+    func testAbsorbingTheSameResponseAgainPreservesTheRecordAndDoesNotWriteAgain() {
+        let store = InMemoryPositionStore()
+        store.seed([record(subjectA, "e", 100, t1)], for: subjectA)
+        let records = makeRecords(store)
+        let fetched = response("e", position: 200, at: t2)
+        let absorbed = record(subjectA, "e", 200, t2, sent: true)
+
+        records.absorb([fetched])
+
+        XCTAssertEqual(store.stored(for: subjectA), [absorbed])
+        XCTAssertTrue(records.unsent().isEmpty)
+        XCTAssertEqual(records.otherDevicePosition(for: "e"), 200)
+        XCTAssertEqual(store.writeCount, 1, "初回の取り込みで保存が成立している")
+        let writesAfterFirstAbsorb = store.writeCount
+
+        records.absorb([fetched])
+
+        XCTAssertEqual(store.stored(for: subjectA), [absorbed])
+        XCTAssertTrue(records.unsent().isEmpty)
+        XCTAssertEqual(records.otherDevicePosition(for: "e"), 200)
+        XCTAssertEqual(store.writeCount - writesAfterFirstAbsorb, 0)
+    }
+
     // verifies: ios-cmd-playback-26, ios-query-playback-07, shared-sync-06
     // kills: 記録の無いエピソードに記録を作る（未送信の記録を作って送ってしまう）／印を立てる／サーバーの値を候補にしない
     func testAbsorbCreatesNoRecordForEpisodesWithoutOne() {

@@ -199,6 +199,130 @@ final class PlaybackContractOracle3Tests: XCTestCase {
 
     // MARK: - 位置の記録の取り込み
 
+    @MainActor
+    private final class PositionStartRig {
+        enum WaitError: Error { case fetchDidNotStart, startDidNotFinish }
+
+        let store = InMemoryPositionStore()
+        let records: PositionRecords
+        let library: OfflineLibrary
+        let engine = AudioEngineDouble()
+        let coordinator: PlaybackCoordinator
+
+        private let arrived = XCTestExpectation(description: "詳細取得の開始")
+        private let release: AsyncStream<Void>.Continuation
+        private let gateway = EntryGatewayLog()
+
+        init(response: Episode) {
+            let records = makeBoundPositionRecords(store: store)
+            self.records = records
+            let library = OfflineLibrary(store: .live(cacheManager: AudioCacheManager(
+                fileManager: PodcastViewModelTests.MockFileManager())))
+            library.bind(subject: subjectA)
+            self.library = library
+            let updates = RecordingPlaybackGateway { EntryFixture.playable($0) }
+            let reporter = PositionReporter(
+                updatePosition: updates.updatePosition, markCompleted: updates.markCompleted,
+                onPositionSaved: { _ in }, onCompletionRecorded: {}, beginBackgroundTask: { {} },
+                records: records, connectivity: makeSilentConnectivity())
+
+            let (stream, release) = AsyncStream<Void>.makeStream()
+            self.release = release
+            coordinator = PlaybackCoordinator(
+                engine: engine, nowPlayingCenter: NowPlayingCenterSpy(), library: library,
+                reporter: reporter, positionRecords: records,
+                fetchEpisode: { @MainActor [gateway, arrived] id in
+                    gateway.record(.fetch(id))
+                    if gateway.fetches.count == 1 {
+                        arrived.fulfill()
+                        // finish は到着前にも有効。二度目の取得は保留せず、回数の検査へ進める。
+                        var iterator = stream.makeAsyncIterator()
+                        _ = await iterator.next()
+                    }
+                    try Task.checkCancellation()
+                    return response
+                },
+                isOnline: { true }, defaultSpeed: { 1 }, lockScreenSubtitle: { $0 },
+                beginBackgroundTask: { {} })
+        }
+
+        func start<Value>(_ id: String, whileFetching: @escaping @MainActor () async throws -> Value) async throws -> Value {
+            let finished = XCTestExpectation(description: "開始操作の完了")
+            let start = Task {
+                defer { finished.fulfill() }
+                try await coordinator.startEpisode(id: id)
+            }
+            defer {
+                start.cancel()
+                release.finish()
+            }
+            guard await XCTWaiter.fulfillment(of: [arrived], timeout: 2) == .completed else {
+                throw WaitError.fetchDidNotStart
+            }
+            let interactionFinished = XCTestExpectation(description: "取得中の操作の完了")
+            let interaction = Task {
+                defer {
+                    release.finish()
+                    interactionFinished.fulfill()
+                }
+                return try await whileFetching()
+            }
+            defer { interaction.cancel() }
+            guard await XCTWaiter.fulfillment(of: [interactionFinished, finished], timeout: 2) == .completed else {
+                throw WaitError.startDidNotFinish
+            }
+            XCTAssertEqual(gateway.fetches, [id])
+            try await start.value
+            return try await interaction.value
+        }
+    }
+
+    func testFetchedPositionPreservesTheNewSubjectsPendingRecord() async throws {
+        let rig = PositionStartRig(response: EntryFixture.playable("e", serverPosition: 30, serverRecordedAt: t3))
+        let original = try XCTUnwrap(rig.records.record(episodeId: "e", seconds: 10, at: t1))
+        let pending = PositionRecord(subject: subjectB, episodeId: "e", seconds: 100, recordedAt: t1, isSent: false)
+        rig.store.seed([pending], for: subjectB)
+        XCTAssertFalse(rig.library.has("e"))
+
+        let writes = try await rig.start("e") {
+            rig.records.bind(subject: subjectB)
+            XCTAssertEqual(rig.records.unsent(), [pending])
+            XCTAssertNil(rig.records.otherDevicePosition(for: "e"))
+            return rig.store.writeCount
+        }
+
+        XCTAssertEqual(rig.records.unsent(), [pending])
+        XCTAssertNil(rig.records.otherDevicePosition(for: "e"))
+        XCTAssertEqual(rig.store.stored(for: subjectA), [original])
+        XCTAssertEqual(rig.store.stored(for: subjectB), [pending])
+        XCTAssertEqual(rig.store.writeCount, writes)
+        // 照会自身の書き込みを上の計測に含めず、保存値から見えない高水位も確かめる。
+        let probe = EntryFixture.playable("e", serverPosition: 60, serverRecordedAt: t2)
+        XCTAssertEqual(rig.records.settle(pending, response: probe), probe)
+    }
+
+    func testFetchedPositionIsSavedForTheSameSubjectAfterALaterStart() async throws {
+        let rig = PositionStartRig(response: EntryFixture.playable("e", serverPosition: 30, serverRecordedAt: t3))
+        try rig.library.save(Data([1, 2, 3]), for: "next", subject: subjectA)
+        let nextURL = try XCTUnwrap(rig.library.url("next"))
+        rig.records.record(episodeId: "e", seconds: 100, at: t2)
+
+        let (queue, session) = try await rig.start("e") {
+            await rig.coordinator.startEpisode(EntryFixture.playable("next"))
+            XCTAssertEqual(rig.coordinator.queue.current?.id, "next")
+            XCTAssertEqual(rig.coordinator.session.stateKind, "loading")
+            XCTAssertEqual(rig.engine.loadedURL, nextURL)
+            return (rig.coordinator.queue, rig.coordinator.session)
+        }
+
+        XCTAssertEqual(rig.store.stored(for: subjectA), [record("e", 30, at: t3, isSent: true)])
+        XCTAssertTrue(rig.records.unsent().isEmpty)
+        XCTAssertEqual(rig.records.otherDevicePosition(for: "e"), 30)
+        XCTAssertEqual(rig.coordinator.queue, queue)
+        XCTAssertEqual(rig.coordinator.session, session)
+        XCTAssertEqual(rig.engine.loadedURL, nextURL)
+    }
+
     // verifies: sync-074 C2・C4（shared-sync-07）。CI-11
     func testSharedSync07_startEpisodeByIdAbsorbsTheFetchedResponseOnTheNetworkBranch() async throws {
         let rig = PlaybackEntryRig()
