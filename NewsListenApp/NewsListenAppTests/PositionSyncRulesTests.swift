@@ -7,6 +7,14 @@ final class PositionSyncRulesTests: XCTestCase {
     private let t = Date(timeIntervalSince1970: 1_700_000_000)
     private var u: Date { t.addingTimeInterval(1) }
 
+    func testAcceptsFetchedPositionOnlyForTheSameBoundSubject() {
+        XCTAssertTrue(PositionSyncRules.acceptsFetchedPosition(started: subjectA, current: subjectA))
+        XCTAssertFalse(PositionSyncRules.acceptsFetchedPosition(started: subjectA, current: subjectB))
+        XCTAssertFalse(PositionSyncRules.acceptsFetchedPosition(started: subjectA, current: nil))
+        XCTAssertFalse(PositionSyncRules.acceptsFetchedPosition(started: nil, current: subjectA))
+        XCTAssertFalse(PositionSyncRules.acceptsFetchedPosition(started: nil, current: nil))
+    }
+
     // verifies: ios-rule-playback-09（時刻の無い値は最古・同時刻は新しくない）
     // kills: 同時刻を新しいとみなす／時刻なしを新しいとみなす／両方 nil を新しいとみなす
     func testIsNewerTreatsMissingTimeAsOldestAndEqualTimesAsNotNewer() {

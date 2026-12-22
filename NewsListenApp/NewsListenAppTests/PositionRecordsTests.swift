@@ -246,14 +246,14 @@ final class PositionRecordsTests: XCTestCase {
         // 対照: 同時刻・古い・時刻なしでは、記録も印も変わらない。
         let notNewer: [(String, Date?)] = [("同時刻", t1), ("古い", t1.addingTimeInterval(-1)), ("時刻なし", nil)]
         for (label, recordedAt) in notNewer {
-            records.absorb([response("e", position: 200, at: recordedAt)])
+            _ = records.absorb([response("e", position: 200, at: recordedAt)])
             XCTAssertEqual(store.stored(for: subjectA), [original], "\(label): 記録は不変")
             XCTAssertEqual(records.unsent(), [original], "\(label): 未送信のまま")
             XCTAssertNil(records.otherDevicePosition(for: "e"), "\(label): 印は立たない")
         }
 
         // 厳密に新しければ、送信済みの記録に置き換わり、印が立つ。
-        records.absorb([response("e", position: 200, at: t2)])
+        _ = records.absorb([response("e", position: 200, at: t2)])
         let absorbed = PositionRecord(subject: subjectA, episodeId: "e", seconds: 200, recordedAt: t2, isSent: true)
         XCTAssertEqual(store.stored(for: subjectA), [absorbed])
         XCTAssertTrue(records.unsent().isEmpty, "取り込んだ値は送信済み")
@@ -264,22 +264,47 @@ final class PositionRecordsTests: XCTestCase {
         XCTAssertNil(records.otherDevicePosition(for: "e"), "record で外れる")
 
         // bind・remove・reclaim は、記録を残したまま全 id の印を空にする。
-        records.absorb([response("e", position: 210, at: t1.addingTimeInterval(4))])
+        _ = records.absorb([response("e", position: 210, at: t1.addingTimeInterval(4))])
         XCTAssertEqual(records.otherDevicePosition(for: "e"), 210, "Given: 印がある")
         records.bind(subject: subjectA)
         XCTAssertNil(records.otherDevicePosition(for: "e"), "bind で空")
 
-        records.absorb([response("e", position: 220, at: t1.addingTimeInterval(5))])
+        _ = records.absorb([response("e", position: 220, at: t1.addingTimeInterval(5))])
         XCTAssertEqual(records.otherDevicePosition(for: "e"), 220, "Given: 印がある")
         try records.remove(subject: subjectB)
         XCTAssertNil(records.otherDevicePosition(for: "e"), "別の主体の remove でも印は空（記録は残る）")
         XCTAssertEqual(store.stored(for: subjectA).first?.seconds, 220, "束縛中の主体の記録は残っている")
 
-        records.absorb([response("e", position: 230, at: t1.addingTimeInterval(6))])
+        _ = records.absorb([response("e", position: 230, at: t1.addingTimeInterval(6))])
         XCTAssertEqual(records.otherDevicePosition(for: "e"), 230, "Given: 印がある")
         try records.reclaim(keeping: subjectA)
         XCTAssertNil(records.otherDevicePosition(for: "e"), "reclaim で空")
         XCTAssertEqual(store.stored(for: subjectA).first?.seconds, 230, "keeping の記録は残っている")
+    }
+
+    // verifies: ios-cmd-playback-26, ios-query-playback-08, shared-sync-06
+    // kills: 取り込みを無効化する／同じ応答の再評価で保存する／送信済みの記録や印を失う
+    func testAbsorbingTheSameResponseAgainPreservesTheRecordAndDoesNotWriteAgain() {
+        let store = InMemoryPositionStore()
+        store.seed([record(subjectA, "e", 100, t1)], for: subjectA)
+        let records = makeRecords(store)
+        let fetched = response("e", position: 200, at: t2)
+        let absorbed = record(subjectA, "e", 200, t2, sent: true)
+
+        _ = records.absorb([fetched])
+
+        XCTAssertEqual(store.stored(for: subjectA), [absorbed])
+        XCTAssertTrue(records.unsent().isEmpty)
+        XCTAssertEqual(records.otherDevicePosition(for: "e"), 200)
+        XCTAssertEqual(store.writeCount, 1, "初回の取り込みで保存が成立している")
+        let writesAfterFirstAbsorb = store.writeCount
+
+        _ = records.absorb([fetched])
+
+        XCTAssertEqual(store.stored(for: subjectA), [absorbed])
+        XCTAssertTrue(records.unsent().isEmpty)
+        XCTAssertEqual(records.otherDevicePosition(for: "e"), 200)
+        XCTAssertEqual(store.writeCount - writesAfterFirstAbsorb, 0)
     }
 
     // verifies: ios-cmd-playback-26, ios-query-playback-07, shared-sync-06
@@ -288,7 +313,7 @@ final class PositionRecordsTests: XCTestCase {
         let store = InMemoryPositionStore()
         let records = makeRecords(store)
 
-        records.absorb([response("e", position: 200, at: t2)])
+        _ = records.absorb([response("e", position: 200, at: t2)])
 
         XCTAssertTrue(records.unsent().isEmpty)
         XCTAssertEqual(store.writeCount, 0, "記録が無ければ保存もしない")
@@ -305,7 +330,7 @@ final class PositionRecordsTests: XCTestCase {
         let older = response("e", position: 150, at: t2)
 
         let absorbing = makeRecords(InMemoryPositionStore())
-        absorbing.absorb([response("e", position: 200, at: t1.addingTimeInterval(3))])
+        _ = absorbing.absorb([response("e", position: 200, at: t1.addingTimeInterval(3))])
         XCTAssertNil(absorbing.settle(sent, response: older), "一覧の取得より古い応答は、一覧へ渡さない")
 
         // 対照: 取り込まなければ、同じ応答は一覧へ渡る。
@@ -314,8 +339,8 @@ final class PositionRecordsTests: XCTestCase {
 
         // 古い値の取り込みは高水位を下げない（新しいときだけ上げる）。
         let lowering = makeRecords(InMemoryPositionStore())
-        lowering.absorb([response("e", position: 200, at: t1.addingTimeInterval(3))])
-        lowering.absorb([response("e", position: 10, at: t1)])
+        _ = lowering.absorb([response("e", position: 200, at: t1.addingTimeInterval(3))])
+        _ = lowering.absorb([response("e", position: 10, at: t1)])
         XCTAssertNil(lowering.settle(sent, response: older), "古い取り込みで高水位は下がらない")
     }
 

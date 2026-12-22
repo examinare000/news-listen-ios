@@ -67,6 +67,10 @@ enum PositionSyncRules {
         return RecordedPosition(seconds: device.seconds, recordedAt: device.recordedAt)
     }
 
+    static func acceptsFetchedPosition(started: SubjectKey?, current: SubjectKey?) -> Bool {
+        started != nil && started == current
+    }
+
     static func shouldAbsorb(_ response: RecordedPosition, over record: PositionRecord?) -> Bool {
         guard let record else { return false }
         return isNewer(response.recordedAt, than: record.recordedAt)

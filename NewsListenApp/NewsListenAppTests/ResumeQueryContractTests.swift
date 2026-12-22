@@ -63,7 +63,7 @@ final class ResumeQueryContractTests: XCTestCase {
         await engine.send(.timeUpdate(seconds: 100, duration: 300))
         coordinator.togglePlayPause()
         let otherDeviceAt = Date().addingTimeInterval(3600)
-        records.absorb([EntryFixture.playable("e", serverPosition: 200, serverRecordedAt: otherDeviceAt)])
+        _ = records.absorb([EntryFixture.playable("e", serverPosition: 200, serverRecordedAt: otherDeviceAt)])
         coordinator.toggleFromScreen()
         for _ in 0..<10 { await Task.yield() }
         XCTAssertEqual(records.otherDevicePosition(for: "e"), 200, "Given: 別の端末から取り込んだ印がある")
@@ -103,7 +103,7 @@ final class ResumeQueryContractTests: XCTestCase {
         cancellable.cancel()
 
         // 対照: absorb は store に書く。
-        records.absorb([EntryFixture.playable("e", serverPosition: 250, serverRecordedAt: otherDeviceAt.addingTimeInterval(1))])
+        _ = records.absorb([EntryFixture.playable("e", serverPosition: 250, serverRecordedAt: otherDeviceAt.addingTimeInterval(1))])
         XCTAssertEqual(recording.writeCount, 1)
     }
 }
