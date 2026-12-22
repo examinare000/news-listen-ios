@@ -186,7 +186,7 @@ final class PodcastViewModel: NSObject, ObservableObject {
         do {
             try await catalog.reload()
             library.refresh(candidateIds: rows.map(\.episodeId))
-            _ = positionRecords.absorb(rows.compactMap { catalog.episode(id: $0.episodeId) })
+            positionRecords.absorb(rows.compactMap { catalog.episode(id: $0.episodeId) })
         } catch let f as ApiFailure {
             listErrorMessage = FailureMessages.message(for: f, context: .podcast)
         } catch {
