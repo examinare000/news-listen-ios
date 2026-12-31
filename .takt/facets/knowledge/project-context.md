@@ -23,6 +23,10 @@ user-wide 既定（`~/.takt/facets/knowledge/project-context.md`）を上書き�
 - `docs/trial-log/` への記録（record_trial_log の段）は `docs/trial-log/` へ書いてよい。ただし作業ツリーは run の後に片付けられるので、
   書いた記録の全文を run のレポートにも必ず残す。run の外で Main がレポートから docs の PR にする。
 
+## 検証
+- verify: none（iOS のビルドとテストは受入コマンドで別に検査する）
+- 上の行は workflow の検証スクリプト（`verify.sh`）への宣言で、これが無いと検査対象 0 件は失敗になる。
+
 ## push と PR
 - このリポだけを対象にする。親リポ news-listen と他のサブモジュールには push も PR も作らない
   （親のポインタを進める PR は、このリポの PR がマージされた後に Main が作る）。
